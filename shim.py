@@ -443,9 +443,24 @@ def _purge_wacli_store():
         con.execute("PRAGMA busy_timeout=10000")
         cur = con.execute("SELECT DISTINCT chat_jid FROM messages")
         targets = [r[0] for r in cur.fetchall() if r[0] and not _allowed(r[0])]
+        # v2.9: an engaged group keeps its raw rows for the same BUF_HOURS window
+        # the shim buffer already holds, so a voice note sent BEFORE the owner
+        # engages can still be downloaded (media download reads this table).
+        # Older rows are deleted as before. No ts column -> old behaviour.
+        cols = {r[1] for r in con.execute("PRAGMA table_info(messages)").fetchall()}
+        tcol = "ts" if "ts" in cols else ("timestamp" if "timestamp" in cols else None)
+        STATS["purge_tcol"] = tcol or "none"
+        cut = time.time() - BUF_HOURS * 3600
+        if tcol:
+            mx = con.execute(f"SELECT MAX({tcol}) FROM messages").fetchone()[0] or 0
+            if isinstance(mx, (int, float)) and mx > 1e12:
+                cut = cut * 1000
         total = 0
         for jid in targets:
-            c = con.execute("DELETE FROM messages WHERE chat_jid=?", (jid,))
+            if tcol and _engaged_group(jid):
+                c = con.execute(f"DELETE FROM messages WHERE chat_jid=? AND {tcol} < ?", (jid, cut))
+            else:
+                c = con.execute("DELETE FROM messages WHERE chat_jid=?", (jid,))
             total += c.rowcount
             con.commit()
         # FTS + chats rows best-effort; schema-dependent, fail silently per table
@@ -494,7 +509,7 @@ class H(BaseHTTPRequestHandler):
             st = subprocess.run(["wacli", "--store", "/data/store", "auth", "status"], capture_output=True, text=True)
             out = (st.stdout or "") + (st.stderr or "")
             paired = not any(x in out.lower() for x in ("not authenticated", "no session", "run `wacli auth`"))
-            return self._send(200, {"ok": True, "paired": paired, "tracked": len(ALLOW), "seq": _seq, "stats": STATS, "v": "2.8-groups", "ownerNameSet": bool(OWNER_NAME), "engagedOn": ENGAGED_ON, "activeNow": sum(1 for d in ACTIVE.values() if d > time.time()), "windowH": [CONTEXT_HOURS, AFTER_HOURS, BUF_HOURS]})
+            return self._send(200, {"ok": True, "paired": paired, "tracked": len(ALLOW), "seq": _seq, "stats": STATS, "v": "2.9-groups", "ownerNameSet": bool(OWNER_NAME), "engagedOn": ENGAGED_ON, "activeNow": sum(1 for d in ACTIVE.values() if d > time.time()), "windowH": [CONTEXT_HOURS, AFTER_HOURS, BUF_HOURS]})
         if self.path.startswith("/messages"):
             if not self._ok():
                 return self._send(401, {"error": "unauthorized"})
