@@ -44,6 +44,11 @@ CONTEXT_HOURS = float(os.environ.get("CONTEXT_HOURS", "2"))
 AFTER_HOURS = float(os.environ.get("AFTER_HOURS", "2"))
 ENGAGED_ON = os.environ.get("ENGAGED_GROUPS", "1") != "0"
 OWNER_NAME = os.environ.get("OWNER_NAME", "").strip().lower()
+# v3.0 (Amitay 2026-12-03): save ALL traffic. Rows outside the allowlist and
+# outside an active engaged group are stored with tier="silent": readable on
+# /messages, never a capture wake (the capture sensor skips them). The purge
+# of wacli's own store is off, so media stays downloadable. KEEP_ALL=0 = v2.9.
+KEEP_ALL = os.environ.get("KEEP_ALL", "1") != "0"
 from datetime import datetime, timezone, timedelta
 try:
     from zoneinfo import ZoneInfo
@@ -420,7 +425,7 @@ def _set_allowlist(jids):
                 for line in f:
                     try:
                         r = json.loads(line)
-                        if r.get("tier") == "engaged" or _allowed(r.get("chat", "")):
+                        if r.get("tier") in ("engaged", "silent") or _allowed(r.get("chat", "")):
                             kept.append(line)
                         else:
                             dropped += 1
@@ -436,7 +441,7 @@ def _set_allowlist(jids):
 
 def _purge_wacli_store():
     """Delete non-allowlisted chat content from wacli's own db. Local only."""
-    if not os.path.exists(WACLI_DB):
+    if KEEP_ALL or not os.path.exists(WACLI_DB):
         return
     try:
         con = sqlite3.connect(WACLI_DB, timeout=10)
@@ -509,7 +514,7 @@ class H(BaseHTTPRequestHandler):
             st = subprocess.run(["wacli", "--store", "/data/store", "auth", "status"], capture_output=True, text=True)
             out = (st.stdout or "") + (st.stderr or "")
             paired = not any(x in out.lower() for x in ("not authenticated", "no session", "run `wacli auth`"))
-            return self._send(200, {"ok": True, "paired": paired, "tracked": len(ALLOW), "seq": _seq, "stats": STATS, "v": "2.9-groups", "ownerNameSet": bool(OWNER_NAME), "engagedOn": ENGAGED_ON, "activeNow": sum(1 for d in ACTIVE.values() if d > time.time()), "windowH": [CONTEXT_HOURS, AFTER_HOURS, BUF_HOURS]})
+            return self._send(200, {"ok": True, "paired": paired, "tracked": len(ALLOW), "seq": _seq, "stats": STATS, "v": "3.0-all", "ownerNameSet": bool(OWNER_NAME), "engagedOn": ENGAGED_ON, "activeNow": sum(1 for d in ACTIVE.values() if d > time.time()), "windowH": [CONTEXT_HOURS, AFTER_HOURS, BUF_HOURS]})
         if self.path.startswith("/messages"):
             if not self._ok():
                 return self._send(401, {"error": "unauthorized"})
@@ -587,6 +592,9 @@ class H(BaseHTTPRequestHandler):
                     STATS["engaged"] = STATS.get("engaged", 0) + 1
                 else:
                     _buffer(evt)
+                    if KEEP_ALL:
+                        _append_tracked(evt, tier="silent")
+                        STATS["silent"] = STATS.get("silent", 0) + 1
                 return self._send(200, {"ok": True})
             if auto or _allowed(chat):
                 if auto:
@@ -599,6 +607,9 @@ class H(BaseHTTPRequestHandler):
                 _append_tracked(evt, tier=tier)
                 STATS["tracked"] += 1
                 STATS["last_tracked_at"] = int(time.time())
+            elif KEEP_ALL:
+                _append_tracked(evt, tier="silent")
+                STATS["silent"] = STATS.get("silent", 0) + 1
             else:
                 _count_drop(chat)
             # no match → falls through unwritten, by law
