@@ -1,7 +1,7 @@
 # wacli WhatsApp bridge for Germanicus — prebuilt binary (Tom's proven pattern),
 # glibc base for the CGO/FTS5 release build, + token-gated send shim.
 FROM debian:stable-slim
-ARG WACLI_VERSION=0.18.2
+ARG WACLI_VERSION=0.28.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates ffmpeg tzdata python3 curl \
     && rm -rf /var/lib/apt/lists/* \
@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
        | tar -xz -C /opt/wacli/bin ./wacli \
     && chmod +x /opt/wacli/bin/wacli \
     && ln -s /opt/wacli/bin/wacli /usr/local/bin/wacli
-ARG CACHE_BUST=2026-10-13-v261
+ARG CACHE_BUST=2026-12-17-v028
 COPY shim.py /app/shim.py
 COPY start.sh /app/start.sh
 RUN chmod +x /app/start.sh
