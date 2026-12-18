@@ -16,6 +16,10 @@ echo "[start] auth status: $STATUS"
 if echo "$STATUS" | grep -qiE "not authenticated|no session|run .?wacli auth"; then
   if [ "$WACLI_PAIR" = "1" ] && [ -n "$WACLI_PAIR_PHONE" ]; then
     echo "[start] PAIRING (one cycle) $WACLI_PAIR_PHONE -- approve the code in WhatsApp > Linked devices"
+    # a dead session left on the volume (phone logged the device out) makes
+    # auth reuse it and stop with 401 instead of printing a code: clear it first
+    echo "[start] clearing stale local session"
+    wacli --store "$STORE" auth logout || true
     wacli --store "$STORE" auth --phone "$WACLI_PAIR_PHONE" || echo "[start] pairing cycle ended without approval"
     echo "[start] idling to avoid WhatsApp 429; set WACLI_PAIR=1 + redeploy to retry"
     exec tail -f /dev/null
