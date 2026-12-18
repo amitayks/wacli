@@ -17,12 +17,11 @@ if echo "$STATUS" | grep -qiE "not authenticated|no session|run .?wacli auth"; t
   if [ "$WACLI_PAIR" = "1" ] && [ -n "$WACLI_PAIR_PHONE" ]; then
     echo "[start] PAIRING (one cycle) $WACLI_PAIR_PHONE -- approve the code in WhatsApp > Linked devices"
     # a dead session left on the volume (phone logged the device out) makes
-    # auth reuse it and stop with 401 instead of printing a code: clear it first
+    # auth reuse it and stop with 401 instead of printing a code. Only reached
+    # when auth status already says not authenticated: delete the dead
+    # credentials (session.db) + revoked marker; the message store stays.
     echo "[start] clearing stale local session"
-    # 1st logout connects, hits the 401 and writes the revoked marker;
-    # 2nd sees the marker and deletes session.db locally (wacli 0.28 logic)
-    wacli --store "$STORE" auth logout || true
-    wacli --store "$STORE" auth logout || true
+    rm -f "$STORE/session.db" "$STORE/session.db-wal" "$STORE/session.db-shm" "$STORE/SESSION_REVOKED"
     wacli --store "$STORE" auth --phone "$WACLI_PAIR_PHONE" || echo "[start] pairing cycle ended without approval"
     echo "[start] idling to avoid WhatsApp 429; set WACLI_PAIR=1 + redeploy to retry"
     exec tail -f /dev/null
