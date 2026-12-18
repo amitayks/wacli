@@ -19,6 +19,9 @@ if echo "$STATUS" | grep -qiE "not authenticated|no session|run .?wacli auth"; t
     # a dead session left on the volume (phone logged the device out) makes
     # auth reuse it and stop with 401 instead of printing a code: clear it first
     echo "[start] clearing stale local session"
+    # 1st logout connects, hits the 401 and writes the revoked marker;
+    # 2nd sees the marker and deletes session.db locally (wacli 0.28 logic)
+    wacli --store "$STORE" auth logout || true
     wacli --store "$STORE" auth logout || true
     wacli --store "$STORE" auth --phone "$WACLI_PAIR_PHONE" || echo "[start] pairing cycle ended without approval"
     echo "[start] idling to avoid WhatsApp 429; set WACLI_PAIR=1 + redeploy to retry"
